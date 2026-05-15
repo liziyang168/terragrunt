@@ -22,6 +22,6 @@ func New() venv.Venv {
 		Exec:    vexec.NewMemExec(func(context.Context, vexec.Invocation) vexec.Result { return vexec.Result{} }),
 		FS:      vfs.NewMemMapFS(),
 		Env:     map[string]string{},
-		Writers: writer.Writers{Writer: io.Discard, ErrWriter: io.Discard},
+		Writers: &writer.Writers{Writer: io.Discard, ErrWriter: io.Discard},
 	}
 }

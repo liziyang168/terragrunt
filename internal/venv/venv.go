@@ -35,25 +35,30 @@ var ErrVenvEnvUnset = errors.New("venv.Venv.Env is required but unset")
 // process-execution, HTTP, environment-variable, and writer handles that
 // every Terragrunt operation needs. Env is shared by reference across the run
 // and mutated in place as provider-cache, hook, and inputs contributions
-// resolve.
+// resolve. Writers is held as a pointer so per-call overrides via
+// [writer.Writers.WithWriter] and [writer.Writers.WithErrWriter] produce
+// fresh pointers without mutating the caller's value; never mutate its
+// fields in place, since shallow-copied Venvs share the pointer.
 type Venv struct {
 	FS      vfs.FS
 	Exec    vexec.Exec
 	HTTP    vhttp.Client
 	Env     map[string]string
-	Writers writer.Writers
+	Writers *writer.Writers
 }
 
-// WithWriter returns a copy of v whose primary writer is w.
+// WithWriter returns a copy of v whose primary writer is w. The copy gets
+// a fresh Writers pointer so the caller's venv is untouched.
 func (v Venv) WithWriter(w io.Writer) Venv {
-	v.Writers.Writer = w
+	v.Writers = v.Writers.WithWriter(w)
 
 	return v
 }
 
-// WithErrWriter returns a copy of v whose error writer is w.
+// WithErrWriter returns a copy of v whose error writer is w. The copy gets
+// a fresh Writers pointer so the caller's venv is untouched.
 func (v Venv) WithErrWriter(w io.Writer) Venv {
-	v.Writers.ErrWriter = w
+	v.Writers = v.Writers.WithErrWriter(w)
 
 	return v
 }
@@ -115,14 +120,15 @@ func (v Venv) RequireEnv() {
 // It returns a *[Venv] so the bundle is threaded by pointer through every
 // downstream call — small parameter, no copying, and shallow-copying a
 // pointed-to [Venv] (via `local := *v`) yields an independent value that
-// callers can mutate without affecting the original.
+// callers can mutate (Env, Writers via [writer.Writers.WithWriter]) without
+// affecting the original.
 func OSVenv() *Venv {
 	return &Venv{
 		FS:      vfs.NewOSFS(),
 		Exec:    vexec.NewOSExec(),
 		HTTP:    vhttp.NewOSClient(),
 		Env:     ParseEnviron(os.Environ()),
-		Writers: writer.Writers{Writer: os.Stdout, ErrWriter: os.Stderr},
+		Writers: &writer.Writers{Writer: os.Stdout, ErrWriter: os.Stderr},
 	}
 }
 
