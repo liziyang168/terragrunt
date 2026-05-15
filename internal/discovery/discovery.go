@@ -26,7 +26,7 @@ import (
 func (d *Discovery) Discover(
 	ctx context.Context,
 	l log.Logger,
-	v venv.Venv,
+	v *venv.Venv,
 	opts *options.TerragruntOptions,
 ) (component.Components, error) {
 	d.classifier = filter.NewClassifier(d.filters)
@@ -253,7 +253,7 @@ func logPhaseComplete(l log.Logger, name string, results *PhaseResults, err erro
 func (d *Discovery) runFilesystemPhase(
 	ctx context.Context,
 	l log.Logger,
-	v venv.Venv,
+	v *venv.Venv,
 	opts *options.TerragruntOptions,
 ) (*PhaseResults, error) {
 	var (
@@ -382,7 +382,7 @@ func (d *Discovery) runFilesystemPhase(
 func (d *Discovery) runParsePhase(
 	ctx context.Context,
 	l log.Logger,
-	v venv.Venv,
+	v *venv.Venv,
 	opts *options.TerragruntOptions,
 	discovered []DiscoveryResult,
 	candidates []DiscoveryResult,
@@ -418,7 +418,7 @@ func (d *Discovery) runParsePhase(
 func (d *Discovery) runGraphPhase(
 	ctx context.Context,
 	l log.Logger,
-	v venv.Venv,
+	v *venv.Venv,
 	opts *options.TerragruntOptions,
 	discovered []DiscoveryResult,
 	candidates []DiscoveryResult,
@@ -487,7 +487,7 @@ func (d *Discovery) runGraphPhase(
 func (d *Discovery) runRelationshipPhase(
 	ctx context.Context,
 	l log.Logger,
-	v venv.Venv,
+	v *venv.Venv,
 	opts *options.TerragruntOptions,
 	components component.Components,
 ) (component.Components, error) {
@@ -507,7 +507,7 @@ func (d *Discovery) runRelationshipPhase(
 func (d *Discovery) buildDependencyGraph(
 	ctx context.Context,
 	l log.Logger,
-	v venv.Venv,
+	v *venv.Venv,
 	opts *options.TerragruntOptions,
 	allComponents component.Components,
 ) []error {
@@ -548,7 +548,7 @@ func (d *Discovery) buildDependencyGraph(
 func (d *Discovery) buildComponentDependencies(
 	ctx context.Context,
 	l log.Logger,
-	v venv.Venv,
+	v *venv.Venv,
 	opts *options.TerragruntOptions,
 	c component.Component,
 	threadSafeComponents *component.ThreadSafeComponents,

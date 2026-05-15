@@ -3,10 +3,10 @@
 //
 // A [Venv] bundles the side-effect handles every layer below the CLI needs
 // to do its work: [vfs.FS] for filesystem reads and writes, [vexec.Exec]
-// for spawning subprocesses, the shell environment variables read at
-// startup, and the stdout/stderr writers. Production code constructs the
-// real bundle once at the top via [OSVenv]; tests construct an in-memory
-// bundle and drive the full CLI through it.
+// for spawning subprocesses, [vhttp.Client] for outbound HTTP, the shell
+// environment variables read at startup, and the stdout/stderr writers.
+// Production code constructs the real bundle once at the top via [OSVenv];
+// tests construct an in-memory bundle and drive the full CLI through it.
 //
 // This is the one Venv type threaded through the codebase. A package may
 // define its own local Venv only when its handle set genuinely differs
@@ -22,6 +22,7 @@ import (
 
 	"github.com/gruntwork-io/terragrunt/internal/vexec"
 	"github.com/gruntwork-io/terragrunt/internal/vfs"
+	"github.com/gruntwork-io/terragrunt/internal/vhttp"
 	"github.com/gruntwork-io/terragrunt/internal/writer"
 )
 
@@ -31,12 +32,14 @@ import (
 var ErrVenvEnvUnset = errors.New("venv.Venv.Env is required but unset")
 
 // Venv is the root virtualized environment. It carries the filesystem,
-// process-execution, environment-variable, and writer handles that every
-// Terragrunt operation needs. Env is shared by reference across the run and
-// mutated in place as provider-cache, hook, and inputs contributions resolve.
+// process-execution, HTTP, environment-variable, and writer handles that
+// every Terragrunt operation needs. Env is shared by reference across the run
+// and mutated in place as provider-cache, hook, and inputs contributions
+// resolve.
 type Venv struct {
 	FS      vfs.FS
 	Exec    vexec.Exec
+	HTTP    vhttp.Client
 	Env     map[string]string
 	Writers writer.Writers
 }
@@ -106,12 +109,18 @@ func (v Venv) RequireEnv() {
 }
 
 // OSVenv builds the production [Venv]: the real OS filesystem, the real
-// OS process executor, a snapshot of the OS environment, and stdout/stderr
-// wired to the real OS streams.
-func OSVenv() Venv {
-	return Venv{
+// OS process executor, the real outbound HTTP client, a snapshot of the
+// OS environment, and stdout/stderr wired to the real OS streams.
+//
+// It returns a *[Venv] so the bundle is threaded by pointer through every
+// downstream call — small parameter, no copying, and shallow-copying a
+// pointed-to [Venv] (via `local := *v`) yields an independent value that
+// callers can mutate without affecting the original.
+func OSVenv() *Venv {
+	return &Venv{
 		FS:      vfs.NewOSFS(),
 		Exec:    vexec.NewOSExec(),
+		HTTP:    vhttp.NewOSClient(),
 		Env:     ParseEnviron(os.Environ()),
 		Writers: writer.Writers{Writer: os.Stdout, ErrWriter: os.Stderr},
 	}

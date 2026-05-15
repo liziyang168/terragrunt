@@ -16,8 +16,8 @@ import (
 
 	"github.com/gruntwork-io/terragrunt/internal/tf/cliconfig"
 	"github.com/gruntwork-io/terragrunt/internal/tfimpl"
+	"github.com/gruntwork-io/terragrunt/internal/vhttp"
 	"github.com/gruntwork-io/terragrunt/pkg/log"
-	"github.com/hashicorp/go-cleanhttp"
 	goversion "github.com/hashicorp/go-version"
 	svchost "github.com/hashicorp/terraform-svchost"
 	"golang.org/x/sync/singleflight"
@@ -108,7 +108,7 @@ func (e NoMatchingVersionErr) Error() string {
 func GetModuleRegistryURLBasePath(
 	ctx context.Context,
 	l log.Logger,
-	httpClient *http.Client,
+	httpClient vhttp.Client,
 	domain string,
 ) (string, error) {
 	sdURL := url.URL{
@@ -141,7 +141,7 @@ func GetModuleRegistryURLBasePath(
 func GetTerraformGetHeader(
 	ctx context.Context,
 	l log.Logger,
-	httpClient *http.Client,
+	httpClient vhttp.Client,
 	url *url.URL,
 ) (string, error) {
 	body, header, err := httpGETAndGetResponse(ctx, l, httpClient, url)
@@ -572,11 +572,11 @@ func applyHostToken(req *http.Request) (*http.Request, error) {
 func httpGETAndGetResponse(
 	ctx context.Context,
 	l log.Logger,
-	httpClient *http.Client,
+	httpClient vhttp.Client,
 	getURL *url.URL,
 ) ([]byte, *http.Header, error) {
 	if httpClient == nil {
-		httpClient = cleanhttp.DefaultClient()
+		httpClient = vhttp.NewOSClient()
 	}
 
 	if getURL == nil {
