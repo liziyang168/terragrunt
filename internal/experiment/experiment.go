@@ -82,8 +82,8 @@ const (
 	// VersionAttribute gates resolving a tfr:// registry module from a version
 	// constraint expressed through the version attribute on the terraform block.
 	VersionAttribute = "version-attribute"
-	// LsTUI gates the interactive Miller-columns browser for `terragrunt list --tui`.
-	LsTUI = "ls-tui"
+	// BrowseTUI gates the interactive Miller-columns browser for `terragrunt browse`.
+	BrowseTUI = "browse-tui"
 )
 
 const (
@@ -179,7 +179,7 @@ func NewExperiments() Experiments {
 			Name: VersionAttribute,
 		},
 		{
-			Name: LsTUI,
+			Name: BrowseTUI,
 		},
 	}
 }
