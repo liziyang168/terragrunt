@@ -8,6 +8,7 @@ import (
 
 	"github.com/gruntwork-io/terragrunt/internal/discovery"
 	"github.com/gruntwork-io/terragrunt/internal/stacks/generate"
+	"github.com/gruntwork-io/terragrunt/internal/venv"
 	"github.com/gruntwork-io/terragrunt/internal/worktrees"
 	"github.com/gruntwork-io/terragrunt/pkg/log"
 	"github.com/gruntwork-io/terragrunt/pkg/options"
@@ -22,6 +23,7 @@ import (
 func Worktrees(
 	ctx context.Context,
 	l log.Logger,
+	v venv.Venv,
 	opts *options.TerragruntOptions,
 	d *discovery.Discovery,
 ) (*discovery.Discovery, func(context.Context), error) {
@@ -40,7 +42,7 @@ func Worktrees(
 		}
 	}
 
-	if err := generate.WorktreeStacks(ctx, l, opts, wts); err != nil {
+	if err := generate.WorktreeStacks(ctx, l, v, opts, wts); err != nil {
 		return d, cleanup, err
 	}
 

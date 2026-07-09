@@ -42,7 +42,7 @@ func Run(ctx context.Context, l log.Logger, v venv.Venv, opts *Options) error {
 		return err
 	}
 
-	d, cleanupWorktrees, err := discoverysetup.Worktrees(ctx, l, opts.TerragruntOptions, d)
+	d, cleanupWorktrees, err := discoverysetup.Worktrees(ctx, l, v, opts.TerragruntOptions, d)
 
 	defer cleanupWorktrees(ctx)
 

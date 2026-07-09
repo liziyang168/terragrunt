@@ -10,6 +10,7 @@ import (
 	"github.com/gruntwork-io/terragrunt/internal/discovery"
 	"github.com/gruntwork-io/terragrunt/internal/os/stdout"
 	"github.com/gruntwork-io/terragrunt/internal/telemetry"
+	"github.com/gruntwork-io/terragrunt/internal/venv"
 	"github.com/gruntwork-io/terragrunt/internal/vfs"
 	viewtui "github.com/gruntwork-io/terragrunt/internal/view/tui"
 	"github.com/gruntwork-io/terragrunt/pkg/log"
@@ -21,7 +22,7 @@ import (
 // Run runs the browse command. It opens the browser immediately over a tree the
 // TUI fills from the filesystem, and runs discovery in the background so unit and
 // stack metadata and counts stream in without blocking the initial render.
-func Run(ctx context.Context, l log.Logger, opts *Options) error {
+func Run(ctx context.Context, l log.Logger, v venv.Venv, opts *Options) error {
 	d, err := discovery.NewForDiscoveryCommand(l, &discovery.DiscoveryCommandOptions{
 		WorkingDir:        opts.WorkingDir,
 		WithRequiresParse: true,
@@ -33,7 +34,7 @@ func Run(ctx context.Context, l log.Logger, opts *Options) error {
 		return err
 	}
 
-	d, cleanupWorktrees, err := discoverysetup.Worktrees(ctx, l, opts.TerragruntOptions, d)
+	d, cleanupWorktrees, err := discoverysetup.Worktrees(ctx, l, v, opts.TerragruntOptions, d)
 
 	defer cleanupWorktrees(ctx)
 
@@ -62,7 +63,7 @@ func Run(ctx context.Context, l log.Logger, opts *Options) error {
 	go func() {
 		defer close(done)
 
-		res = runDiscovery(discoverCtx, discoveryLogger, opts, d)
+		res = runDiscovery(discoverCtx, discoveryLogger, v, opts, d)
 		resultCh <- res
 	}()
 
@@ -87,7 +88,13 @@ func Run(ctx context.Context, l log.Logger, opts *Options) error {
 // browser to annotate its tree with. Errors ride back on the result alongside
 // the partial components, matching the browser's best-effort display; the
 // caller logs them once the browser has released the screen.
-func runDiscovery(ctx context.Context, l log.Logger, opts *Options, d *discovery.Discovery) tui.DiscoveryResult {
+func runDiscovery(
+	ctx context.Context,
+	l log.Logger,
+	v venv.Venv,
+	opts *Options,
+	d *discovery.Discovery,
+) tui.DiscoveryResult {
 	var (
 		components  component.Components
 		discoverErr error
@@ -96,7 +103,7 @@ func runDiscovery(ctx context.Context, l log.Logger, opts *Options, d *discovery
 	err := telemetry.TelemeterFromContext(ctx).Collect(ctx, "browse_discover", map[string]any{
 		"working_dir": opts.WorkingDir,
 	}, func(ctx context.Context) error {
-		components, discoverErr = d.Discover(ctx, l, opts.TerragruntOptions)
+		components, discoverErr = d.Discover(ctx, l, v, opts.TerragruntOptions)
 
 		if span := trace.SpanFromContext(ctx); span.IsRecording() {
 			span.SetAttributes(attribute.Int("component_count", len(components)))
