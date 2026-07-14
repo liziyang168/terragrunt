@@ -19,7 +19,9 @@ import (
 // Refine it with venv.Venv's fluent With methods.
 func New() venv.Venv {
 	return venv.Venv{
-		Exec:    vexec.NewMemExec(func(context.Context, vexec.Invocation) vexec.Result { return vexec.Result{} }),
+		Exec: vexec.NewMemExec(
+			func(context.Context, vexec.Invocation) vexec.Result { return vexec.Result{} },
+		),
 		FS:      vfs.NewMemMapFS(),
 		Env:     map[string]string{},
 		Writers: writer.Writers{Writer: io.Discard, ErrWriter: io.Discard},

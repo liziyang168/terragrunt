@@ -79,11 +79,16 @@ func TraceGitWorktreeCreate(
 }
 
 // TraceGitWorktreeRemove wraps a git worktree remove operation with telemetry.
-func TraceGitWorktreeRemove(ctx context.Context, ref, worktreeDir string, fn func(ctx context.Context) error) error {
-	return telemetry.TelemeterFromContext(ctx).Collect(ctx, TelemetryOpGitWorktreeRemove, map[string]any{
-		AttrGitRef:         ref,
-		AttrGitWorktreeDir: worktreeDir,
-	}, fn)
+func TraceGitWorktreeRemove(
+	ctx context.Context,
+	ref, worktreeDir string,
+	fn func(ctx context.Context) error,
+) error {
+	return telemetry.TelemeterFromContext(ctx).
+		Collect(ctx, TelemetryOpGitWorktreeRemove, map[string]any{
+			AttrGitRef:         ref,
+			AttrGitWorktreeDir: worktreeDir,
+		}, fn)
 }
 
 // TraceGitWorktreesCreate wraps multiple git worktree create operations with telemetry.
@@ -110,7 +115,8 @@ func TraceGitWorktreesCreate(
 		attrs[AttrGitRepoCommit] = repoCommit
 	}
 
-	return telemetry.TelemeterFromContext(ctx).Collect(ctx, TelemetryOpGitWorktreesCreate, attrs, fn)
+	return telemetry.TelemeterFromContext(ctx).
+		Collect(ctx, TelemetryOpGitWorktreesCreate, attrs, fn)
 }
 
 // TraceGitWorktreesCleanup wraps git worktrees cleanup with telemetry.
@@ -127,11 +133,16 @@ func TraceGitWorktreesCleanup(
 		attrs[AttrGitRepoRemote] = repoRemote
 	}
 
-	return telemetry.TelemeterFromContext(ctx).Collect(ctx, TelemetryOpGitWorktreesCleanup, attrs, fn)
+	return telemetry.TelemeterFromContext(ctx).
+		Collect(ctx, TelemetryOpGitWorktreesCleanup, attrs, fn)
 }
 
 // TraceGitDiff wraps a git diff operation with telemetry.
-func TraceGitDiff(ctx context.Context, fromRef, toRef, repoRemote string, fn func(ctx context.Context) error) error {
+func TraceGitDiff(
+	ctx context.Context,
+	fromRef, toRef, repoRemote string,
+	fn func(ctx context.Context) error,
+) error {
 	attrs := map[string]any{
 		AttrGitFromRef: fromRef,
 		AttrGitToRef:   toRef,
@@ -144,18 +155,28 @@ func TraceGitDiff(ctx context.Context, fromRef, toRef, repoRemote string, fn fun
 }
 
 // TraceGitWorktreeDiscovery wraps git worktree discovery operations with telemetry.
-func TraceGitWorktreeDiscovery(ctx context.Context, pairCount int, fn func(ctx context.Context) error) error {
-	return telemetry.TelemeterFromContext(ctx).Collect(ctx, TelemetryOpGitWorktreeDiscovery, map[string]any{
-		AttrWorktreePairCount: pairCount,
-	}, fn)
+func TraceGitWorktreeDiscovery(
+	ctx context.Context,
+	pairCount int,
+	fn func(ctx context.Context) error,
+) error {
+	return telemetry.TelemeterFromContext(ctx).
+		Collect(ctx, TelemetryOpGitWorktreeDiscovery, map[string]any{
+			AttrWorktreePairCount: pairCount,
+		}, fn)
 }
 
 // TraceGitWorktreeStackWalk wraps git worktree stack walking operations with telemetry.
-func TraceGitWorktreeStackWalk(ctx context.Context, fromRef, toRef string, fn func(ctx context.Context) error) error {
-	return telemetry.TelemeterFromContext(ctx).Collect(ctx, TelemetryOpGitWorktreeStackWalk, map[string]any{
-		AttrGitFromRef: fromRef,
-		AttrGitToRef:   toRef,
-	}, fn)
+func TraceGitWorktreeStackWalk(
+	ctx context.Context,
+	fromRef, toRef string,
+	fn func(ctx context.Context) error,
+) error {
+	return telemetry.TelemeterFromContext(ctx).
+		Collect(ctx, TelemetryOpGitWorktreeStackWalk, map[string]any{
+			AttrGitFromRef: fromRef,
+			AttrGitToRef:   toRef,
+		}, fn)
 }
 
 // TraceGitWorktreeFilterApply wraps filter application to git worktrees with telemetry.
@@ -164,10 +185,11 @@ func TraceGitWorktreeFilterApply(
 	filterCount, resultCount int,
 	fn func(ctx context.Context) error,
 ) error {
-	return telemetry.TelemeterFromContext(ctx).Collect(ctx, TelemetryOpGitWorktreeFilterApply, map[string]any{
-		AttrFilterCount: filterCount,
-		AttrResultCount: resultCount,
-	}, fn)
+	return telemetry.TelemeterFromContext(ctx).
+		Collect(ctx, TelemetryOpGitWorktreeFilterApply, map[string]any{
+			AttrFilterCount: filterCount,
+			AttrResultCount: resultCount,
+		}, fn)
 }
 
 // TraceFilterEvaluate wraps filter evaluation with telemetry.
@@ -176,10 +198,11 @@ func TraceFilterEvaluate(
 	filterCount, componentCount int,
 	fn func(ctx context.Context) error,
 ) error {
-	return telemetry.TelemeterFromContext(ctx).Collect(ctx, TelemetryOpFilterEvaluate, map[string]any{
-		AttrFilterCount:    filterCount,
-		AttrComponentCount: componentCount,
-	}, fn)
+	return telemetry.TelemeterFromContext(ctx).
+		Collect(ctx, TelemetryOpFilterEvaluate, map[string]any{
+			AttrFilterCount:    filterCount,
+			AttrComponentCount: componentCount,
+		}, fn)
 }
 
 // TraceFilterParse wraps filter parsing with telemetry.
@@ -196,13 +219,14 @@ func TraceGitFilterExpand(
 	addedCount, removedCount, changedCount int,
 	fn func(ctx context.Context) error,
 ) error {
-	return telemetry.TelemeterFromContext(ctx).Collect(ctx, TelemetryOpGitFilterExpand, map[string]any{
-		AttrGitFromRef:     fromRef,
-		AttrGitToRef:       toRef,
-		AttrGitDiffAdded:   addedCount,
-		AttrGitDiffRemoved: removedCount,
-		AttrGitDiffChanged: changedCount,
-	}, fn)
+	return telemetry.TelemeterFromContext(ctx).
+		Collect(ctx, TelemetryOpGitFilterExpand, map[string]any{
+			AttrGitFromRef:     fromRef,
+			AttrGitToRef:       toRef,
+			AttrGitDiffAdded:   addedCount,
+			AttrGitDiffRemoved: removedCount,
+			AttrGitDiffChanged: changedCount,
+		}, fn)
 }
 
 // TraceGitFilterEvaluate wraps git filter evaluation with telemetry.
@@ -212,11 +236,12 @@ func TraceGitFilterEvaluate(
 	componentCount int,
 	fn func(ctx context.Context) error,
 ) error {
-	return telemetry.TelemeterFromContext(ctx).Collect(ctx, TelemetryOpGitFilterEvaluate, map[string]any{
-		AttrGitFromRef:     fromRef,
-		AttrGitToRef:       toRef,
-		AttrComponentCount: componentCount,
-	}, fn)
+	return telemetry.TelemeterFromContext(ctx).
+		Collect(ctx, TelemetryOpGitFilterEvaluate, map[string]any{
+			AttrGitFromRef:     fromRef,
+			AttrGitToRef:       toRef,
+			AttrComponentCount: componentCount,
+		}, fn)
 }
 
 // TraceGraphFilterTraverse wraps graph filter traversal with telemetry.
@@ -226,8 +251,9 @@ func TraceGraphFilterTraverse(
 	componentCount int,
 	fn func(ctx context.Context) error,
 ) error {
-	return telemetry.TelemeterFromContext(ctx).Collect(ctx, TelemetryOpGraphFilterTraverse, map[string]any{
-		AttrFilterType:     filterType,
-		AttrComponentCount: componentCount,
-	}, fn)
+	return telemetry.TelemeterFromContext(ctx).
+		Collect(ctx, TelemetryOpGraphFilterTraverse, map[string]any{
+			AttrFilterType:     filterType,
+			AttrComponentCount: componentCount,
+		}, fn)
 }

@@ -29,7 +29,12 @@ const (
 )
 
 // doWithTelemetry is a small helper to standardize telemetry collection calls.
-func doWithTelemetry(ctx context.Context, name string, fields map[string]any, fn func(context.Context) error) error {
+func doWithTelemetry(
+	ctx context.Context,
+	name string,
+	fields map[string]any,
+	fn func(context.Context) error,
+) error {
 	return telemetry.TelemeterFromContext(ctx).Collect(ctx, name, fields, fn)
 }
 
@@ -260,7 +265,11 @@ func checkUnitVersionConstraints(
 		VersionFiles: unitOpts.VersionManagerFileName,
 	})
 	if err != nil {
-		return fmt.Errorf("failed to populate Terraform version for unit %s: %w", unit.DisplayPath(), err)
+		return fmt.Errorf(
+			"failed to populate Terraform version for unit %s: %w",
+			unit.DisplayPath(),
+			err,
+		)
 	}
 
 	unitOpts.TerraformVersion = ver
@@ -271,7 +280,10 @@ func checkUnitVersionConstraints(
 		terraformVersionConstraint = unitConfig.TerraformVersionConstraint
 	}
 
-	if err := run.CheckTerraformVersionMeetsConstraint(unitOpts.TerraformVersion, terraformVersionConstraint); err != nil {
+	if err := run.CheckTerraformVersionMeetsConstraint(
+		unitOpts.TerraformVersion,
+		terraformVersionConstraint,
+	); err != nil {
 		return fmt.Errorf("terraform version check failed for unit %s: %w", unit.DisplayPath(), err)
 	}
 
@@ -280,7 +292,11 @@ func checkUnitVersionConstraints(
 			unitOpts.TerragruntVersion,
 			unitConfig.TerragruntVersionConstraint,
 		); err != nil {
-			return fmt.Errorf("terragrunt version check failed for unit %s: %w", unit.DisplayPath(), err)
+			return fmt.Errorf(
+				"terragrunt version check failed for unit %s: %w",
+				unit.DisplayPath(),
+				err,
+			)
 		}
 	}
 

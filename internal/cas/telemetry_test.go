@@ -27,9 +27,16 @@ func TestFetchSource_ProbeFailureRecordsFallback(t *testing.T) {
 
 	var buf bytes.Buffer
 
-	tlm, err := telemetry.NewTelemeter(t.Context(), l, "terragrunt", "v0.0.0-test", &buf, &telemetry.Options{
-		TraceExporter: "console",
-	})
+	tlm, err := telemetry.NewTelemeter(
+		t.Context(),
+		l,
+		"terragrunt",
+		"v0.0.0-test",
+		&buf,
+		&telemetry.Options{
+			TraceExporter: "console",
+		},
+	)
 	require.NoError(t, err)
 	require.NotNil(t, tlm)
 
