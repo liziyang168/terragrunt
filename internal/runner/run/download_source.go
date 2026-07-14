@@ -557,6 +557,10 @@ func tryCASDownload(
 		return false, nil
 	}
 
+	// CAS probes and fetches go through the run's outbound client, not the
+	// OS default from OSVenv.
+	venv.HTTP = v.HTTP
+
 	cloneOpts := cas.CloneOptions{
 		Dir:              src.DownloadDir,
 		IncludedGitFiles: []string{"HEAD", "config"},
@@ -575,7 +579,6 @@ func tryCASDownload(
 			casProtocol,
 			getter.NewCASGetter(l, c, venv, &cloneOpts, getter.WithDefaultGenericDispatch(
 				getter.WithTFRConfig(l, opts.TofuImplementation, venv.FS),
-				getter.WithHTTPClient(v.HTTP),
 			)),
 		},
 	}
