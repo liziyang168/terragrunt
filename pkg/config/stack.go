@@ -10,10 +10,12 @@ import (
 
 	"github.com/gruntwork-io/terragrunt/internal/cas"
 	"github.com/gruntwork-io/terragrunt/internal/getter"
+	"github.com/gruntwork-io/terragrunt/internal/git"
 	inthclparse "github.com/gruntwork-io/terragrunt/internal/hclparse"
 	"github.com/gruntwork-io/terragrunt/internal/strict"
 	"github.com/gruntwork-io/terragrunt/internal/telemetry"
 	"github.com/gruntwork-io/terragrunt/internal/tf"
+	"github.com/gruntwork-io/terragrunt/internal/venv"
 	"github.com/gruntwork-io/terragrunt/internal/vfs"
 	"github.com/gruntwork-io/terragrunt/pkg/log"
 
@@ -23,8 +25,9 @@ import (
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 
-	"github.com/gruntwork-io/terragrunt/internal/util"
 	"github.com/hashicorp/hcl/v2/hclwrite"
+
+	"github.com/gruntwork-io/terragrunt/internal/util"
 
 	"github.com/zclconf/go-cty/cty"
 
@@ -130,7 +133,7 @@ func GenerateStackFile(ctx context.Context, l log.Logger, pctx *ParsingContext, 
 		return err
 	}
 
-	cs, err := setupCAS(l, casEnabled, pctx.CASCloneDepth)
+	cs, err := setupCAS(l, pctx.Venv, casEnabled, pctx.CASCloneDepth)
 	if err != nil {
 		return err
 	}
@@ -148,17 +151,14 @@ func GenerateStackFile(ctx context.Context, l log.Logger, pctx *ParsingContext, 
 		stackSrcBytes:   stackSrcBytes,
 		casEnabled:      cs.Enabled,
 		casInstance:     cs.Instance,
-		casVenv:         cs.Venv,
 		strictControls:  pctx.StrictControls,
 	}
 
-	fs := pctx.Venv.FS
-
-	if err := generateUnits(ctx, l, fs, &genOpts, pool, stackFile.Units); err != nil {
+	if err := generateUnits(ctx, l, pctx.Venv, &genOpts, pool, stackFile.Units); err != nil {
 		return err
 	}
 
-	if err := generateStacks(ctx, l, fs, &genOpts, pool, stackFile.Stacks); err != nil {
+	if err := generateStacks(ctx, l, pctx.Venv, &genOpts, pool, stackFile.Stacks); err != nil {
 		return err
 	}
 
@@ -310,14 +310,13 @@ func rejectTerraformUpdateSourceWithoutCAS(fs vfs.FS, dest string) error {
 	}
 }
 
-// casSetup is the result of setupCAS: the CAS instance and Venv that
-// stack/unit generation threads through every CAS call, plus the
-// Enabled flag callers gate CAS features on. Enabled is false either
-// because casEnabled started false or because construction failed and
-// the warning was already logged.
+// casSetup is the result of setupCAS: the CAS instance stack/unit
+// generation threads through every CAS call, plus the Enabled flag
+// callers gate CAS features on. Enabled is false either because
+// casEnabled started false or because construction failed and the
+// warning was already logged.
 type casSetup struct {
 	Instance *cas.CAS
-	Venv     cas.Venv
 	Enabled  bool
 }
 
@@ -326,7 +325,7 @@ type casSetup struct {
 // depth); transient setup failures log a warning and return an
 // Enabled=false bundle so the caller falls through to the standard
 // getter.
-func setupCAS(l log.Logger, enabled bool, cloneDepth int) (casSetup, error) {
+func setupCAS(l log.Logger, v venv.Venv, enabled bool, cloneDepth int) (casSetup, error) {
 	if !enabled {
 		return casSetup{}, nil
 	}
@@ -341,20 +340,18 @@ func setupCAS(l log.Logger, enabled bool, cloneDepth int) (casSetup, error) {
 		return casSetup{}, nil
 	}
 
-	v, err := cas.OSVenv()
-	if err != nil {
+	if _, err := git.NewGitRunner(v.Exec); err != nil {
 		l.Warnf("Failed to initialize CAS environment: %v. CAS features disabled.", err)
 		return casSetup{}, nil
 	}
 
-	return casSetup{Instance: c, Venv: v, Enabled: true}, nil
+	return casSetup{Instance: c, Enabled: true}, nil
 }
 
 // generateOpts holds the subset of options needed for stack/unit generation.
 type generateOpts struct {
 	autoIncludes    map[string]*inthclparse.AutoIncludeResolved
 	casInstance     *cas.CAS
-	casVenv         cas.Venv
 	sourceMap       map[string]string
 	strictControls  strict.Controls
 	rootWorkingDir  string
@@ -371,7 +368,7 @@ type generateOpts struct {
 // generateUnits iterates through a slice of Unit objects, generating each one by copying
 // source files to their destination paths and writing unit-specific values.
 // It logs the generating progress and returns any errors encountered during the operation.
-func generateUnits(ctx context.Context, l log.Logger, fs vfs.FS, opts *generateOpts, pool *worker.Pool, units []*Unit) error {
+func generateUnits(ctx context.Context, l log.Logger, v venv.Venv, opts *generateOpts, pool *worker.Pool, units []*Unit) error {
 	for _, unit := range units {
 		pool.Submit(func() error {
 			item := componentToGenerate{
@@ -395,7 +392,7 @@ func generateUnits(ctx context.Context, l log.Logger, fs vfs.FS, opts *generateO
 				"unit_source": unit.Source,
 				"unit_path":   unit.Path,
 			}, func(ctx context.Context) error {
-				return generateComponent(ctx, l, fs, opts, &item)
+				return generateComponent(ctx, l, v, opts, &item)
 			})
 		})
 	}
@@ -405,7 +402,7 @@ func generateUnits(ctx context.Context, l log.Logger, fs vfs.FS, opts *generateO
 
 // generateStacks generates each stack by resolving its destination path and copying files from the source.
 // It logs each operation and returns early if any error is encountered.
-func generateStacks(ctx context.Context, l log.Logger, fs vfs.FS, opts *generateOpts, pool *worker.Pool, stacks []*Stack) error {
+func generateStacks(ctx context.Context, l log.Logger, v venv.Venv, opts *generateOpts, pool *worker.Pool, stacks []*Stack) error {
 	for _, stack := range stacks {
 		pool.Submit(func() error {
 			item := componentToGenerate{
@@ -429,7 +426,7 @@ func generateStacks(ctx context.Context, l log.Logger, fs vfs.FS, opts *generate
 				"stack_source": stack.Source,
 				"stack_path":   stack.Path,
 			}, func(ctx context.Context) error {
-				return generateComponent(ctx, l, fs, opts, &item)
+				return generateComponent(ctx, l, v, opts, &item)
 			})
 		})
 	}
@@ -524,7 +521,7 @@ func validateGeneratedComponent(l log.Logger, cmp *componentToGenerate, opts *ge
 }
 
 // generateAutoInclude writes the autoinclude file for a component if one was resolved.
-func generateAutoInclude(l log.Logger, fs vfs.FS, opts *generateOpts, cmp *componentToGenerate, dest string) error {
+func generateAutoInclude(l log.Logger, v venv.Venv, opts *generateOpts, cmp *componentToGenerate, dest string) error {
 	if opts.autoIncludes == nil {
 		return nil
 	}
@@ -544,7 +541,7 @@ func generateAutoInclude(l log.Logger, fs vfs.FS, opts *generateOpts, cmp *compo
 	// The autoinclude resolves entirely in the stack file context, so the resolution-time eval context (functions
 	// scoped to the stack file, like the discovery path) is reused as-is: every expression except dependency.* is
 	// already a literal, and directory-context functions resolve where the autoinclude was authored.
-	if err := inthclparse.GenerateAutoIncludeFile(fs, resolved, dest, resolved.SourceBytes, resolved.EvalCtx); err != nil {
+	if err := inthclparse.GenerateAutoIncludeFile(v.FS, resolved, dest, resolved.SourceBytes, resolved.EvalCtx); err != nil {
 		return fmt.Errorf("failed to write autoinclude for %s %s: %w", kind, cmp.name, err)
 	}
 
@@ -552,7 +549,7 @@ func generateAutoInclude(l log.Logger, fs vfs.FS, opts *generateOpts, cmp *compo
 }
 
 // generateComponent copies files from the source directory to the target destination and generates a corresponding values file.
-func generateComponent(ctx context.Context, l log.Logger, fs vfs.FS, opts *generateOpts, cmp *componentToGenerate) error {
+func generateComponent(ctx context.Context, l log.Logger, v venv.Venv, opts *generateOpts, cmp *componentToGenerate) error {
 	source := cmp.source
 	// Adjust source path using the provided source mapping configuration if available
 	source, err := adjustSourceWithMap(opts.sourceMap, source, opts.stackConfigPath)
@@ -572,12 +569,12 @@ func generateComponent(ctx context.Context, l log.Logger, fs vfs.FS, opts *gener
 
 	l.Debugf("Generating: %s (%s) to %s", cmp.name, source, dest)
 
-	if err := fetchComponentSource(ctx, l, opts, cmp, kindStr, source, dest); err != nil {
+	if err := fetchComponentSource(ctx, l, v, opts, cmp, kindStr, source, dest); err != nil {
 		return err
 	}
 
 	if !opts.casEnabled && cmp.kind == unitKind {
-		if err := rejectTerraformUpdateSourceWithoutCAS(fs, dest); err != nil {
+		if err := rejectTerraformUpdateSourceWithoutCAS(v.FS, dest); err != nil {
 			return err
 		}
 	}
@@ -590,7 +587,7 @@ func generateComponent(ctx context.Context, l log.Logger, fs vfs.FS, opts *gener
 		return fmt.Errorf("failed to write values %v %w", cmp.name, err)
 	}
 
-	return generateAutoInclude(l, fs, opts, cmp, dest)
+	return generateAutoInclude(l, v, opts, cmp, dest)
 }
 
 // fetchComponentSource handles the paths for fetching a component's source:
@@ -611,6 +608,7 @@ func generateComponent(ctx context.Context, l log.Logger, fs vfs.FS, opts *gener
 func fetchComponentSource(
 	ctx context.Context,
 	l log.Logger,
+	v venv.Venv,
 	opts *generateOpts,
 	cmp *componentToGenerate,
 	kindStr, source, dest string,
@@ -639,7 +637,7 @@ func fetchComponentSource(
 			matOpts = append(matOpts, cas.WithForceCopy())
 		}
 
-		if err := opts.casInstance.MaterializeTree(ctx, l, opts.casVenv, hash, dest, matOpts...); err != nil {
+		if err := opts.casInstance.MaterializeTree(ctx, l, v, hash, dest, matOpts...); err != nil {
 			return fmt.Errorf("failed to materialize CAS tree for %s %s: %w", kindStr, cmp.name, err)
 		}
 
@@ -647,7 +645,7 @@ func fetchComponentSource(
 	}
 
 	if opts.casEnabled {
-		casErr := fetchViaCAS(ctx, l, opts, cmp.sourceDir, kindStr, source, dest)
+		casErr := fetchViaCAS(ctx, l, v, opts, cmp.sourceDir, kindStr, source, dest)
 		if casErr == nil {
 			return nil
 		}
@@ -694,12 +692,13 @@ func fetchComponentSource(
 func fetchViaCAS(
 	ctx context.Context,
 	l log.Logger,
+	v venv.Venv,
 	opts *generateOpts,
 	sourceDir, kindStr, source, dest string,
 ) error {
 	resolvedSource := resolveLocalCASSource(l, sourceDir, source)
 
-	result, err := opts.casInstance.ProcessStackComponent(ctx, l, opts.casVenv, resolvedSource, kindStr)
+	result, err := opts.casInstance.ProcessStackComponent(ctx, l, v, resolvedSource, kindStr)
 	if err != nil {
 		return err
 	}

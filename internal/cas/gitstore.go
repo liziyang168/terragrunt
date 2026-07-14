@@ -12,6 +12,7 @@ import (
 	"errors"
 
 	"github.com/gruntwork-io/terragrunt/internal/git"
+	"github.com/gruntwork-io/terragrunt/internal/venv"
 	"github.com/gruntwork-io/terragrunt/internal/vfs"
 	"github.com/gruntwork-io/terragrunt/pkg/log"
 )
@@ -84,7 +85,7 @@ func NewGitStore(rootPath string) *GitStore {
 func (s *GitStore) EnsureRef(
 	ctx context.Context,
 	l log.Logger,
-	v Venv,
+	v venv.Venv,
 	url, ref, hash string,
 	depth int,
 ) (*GitStoreRepo, error) {
@@ -140,7 +141,7 @@ func (s *GitStore) EnsureRef(
 func (s *GitStore) EnsureCommit(
 	ctx context.Context,
 	l log.Logger,
-	v Venv,
+	v venv.Venv,
 	url, rawRef, knownHash string,
 ) (*GitStoreRepo, error) {
 	session, err := s.acquire(ctx, v, l, url)
@@ -238,7 +239,7 @@ func (s *GitStore) ensureKnownCommit(
 // win.
 //
 // Panics when v.FS is not OS-backed; git only sees the real disk.
-func (s *GitStore) ProbeCachedCommit(ctx context.Context, v Venv, url, rawRef string) (string, bool) {
+func (s *GitStore) ProbeCachedCommit(ctx context.Context, v venv.Venv, url, rawRef string) (string, bool) {
 	if !vfs.IsOSFS(v.FS) {
 		panic(ErrGitStoreFSNotOS)
 	}
@@ -250,7 +251,12 @@ func (s *GitStore) ProbeCachedCommit(ctx context.Context, v Venv, url, rawRef st
 		return "", false
 	}
 
-	hash, err := v.Git.WithWorkDir(repoPath).RevParseCommit(ctx, rawRef)
+	runner, err := git.NewGitRunner(v.Exec)
+	if err != nil {
+		return "", false
+	}
+
+	hash, err := runner.WithWorkDir(repoPath).RevParseCommit(ctx, rawRef)
 	if err != nil {
 		return "", false
 	}
@@ -326,9 +332,14 @@ func (s *repoSession) cleanup() {
 // acquire claims the per-URL flock and returns a [repoSession] carrying
 // the locked handle. `git init --bare` runs only on first use of a store
 // entry; subsequent calls detect HEAD and skip the spawn.
-func (s *GitStore) acquire(ctx context.Context, v Venv, l log.Logger, url string) (*repoSession, error) {
+func (s *GitStore) acquire(ctx context.Context, v venv.Venv, l log.Logger, url string) (*repoSession, error) {
 	if !vfs.IsOSFS(v.FS) {
 		return nil, ErrGitStoreFSNotOS
+	}
+
+	runner, err := git.NewGitRunner(v.Exec)
+	if err != nil {
+		return nil, err
 	}
 
 	if err := v.FS.MkdirAll(s.rootPath, DefaultDirPerms); err != nil {
@@ -352,7 +363,7 @@ func (s *GitStore) acquire(ctx context.Context, v Venv, l log.Logger, url string
 	session := &repoSession{
 		l:      l,
 		repo:   &GitStoreRepo{unlocker: unlocker, url: url, Path: repoPath},
-		runner: v.Git.WithWorkDir(repoPath),
+		runner: runner.WithWorkDir(repoPath),
 	}
 
 	if err := v.FS.MkdirAll(repoPath, DefaultDirPerms); err != nil {
