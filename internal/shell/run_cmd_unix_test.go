@@ -33,7 +33,7 @@ func TestRunCommandWithOutputInterrupt(t *testing.T) {
 
 	l := logger.CreateLogger()
 
-	errCh := make(chan error)
+	errCh := make(chan error, 1)
 	expectedWait := 1
 
 	ctx, cancel := context.WithCancelCause(t.Context())
@@ -64,7 +64,7 @@ func TestRunCommandWithOutputInterrupt(t *testing.T) {
 		errCh <- err
 	}()
 
-	waitForShellSignalTestReady(t, ready)
+	waitForShellSignalTestReady(t, ready, errCh)
 	cancel(signal.NewContextCanceledError(syscall.SIGINT))
 
 	actualErr := <-errCh
@@ -93,12 +93,14 @@ func (writer *shellSignalReadyWriter) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-func waitForShellSignalTestReady(t *testing.T, ready <-chan struct{}) {
+func waitForShellSignalTestReady(t *testing.T, ready <-chan struct{}, errCh <-chan error) {
 	t.Helper()
 
 	select {
 	case <-ready:
 		return
+	case err := <-errCh:
+		t.Fatalf("Command exited before signaling readiness: %v", err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("Timed out waiting for shell signal test process readiness")
 	}

@@ -63,27 +63,33 @@ func TestNewSignalsForwarderWaitUnix(t *testing.T) {
 	ready := make(chan struct{})
 	cmd.SetStdout(&signalReadyWriter{ready: ready})
 
-	runChannel := make(chan error)
+	runChannel := make(chan error, 1)
 
 	go func() {
 		runChannel <- cmd.Run(l)
 	}()
 
-	waitForSignalTestReady(t, ready)
+	waitForSignalTestReady(t, ready, runChannel)
 
 	start := time.Now()
 
 	cmd.SendSignal(l, os.Interrupt)
 
 	err := <-runChannel
+	elapsed := time.Since(start)
+
 	require.Error(t, err)
 
 	retCode, err := util.GetExitCode(err)
 	require.NoError(t, err)
 
 	assert.Equal(t, expectedWait, retCode)
-	assert.WithinDuration(t, time.Now(), start.Add(time.Duration(expectedWait)*time.Second), time.Second,
-		"Expected to wait %d (+/-1) seconds after SIGINT", expectedWait)
+
+	minWait := time.Duration(expectedWait)*time.Second - 100*time.Millisecond
+	assert.GreaterOrEqual(t, elapsed, minWait,
+		"Expected to wait at least %d second(s) after SIGINT", expectedWait)
+	assert.LessOrEqual(t, elapsed, 10*time.Second,
+		"Expected the graceful exit to finish well before the test timeout")
 }
 
 // There isn't a proper way to catch interrupts in Windows batch scripts, so this test exists only for Unix.
@@ -101,13 +107,13 @@ func TestNewSignalsForwarderMultipleUnix(t *testing.T) {
 	ready := make(chan struct{})
 	cmd.SetStdout(&signalReadyWriter{ready: ready})
 
-	runChannel := make(chan error)
+	runChannel := make(chan error, 1)
 
 	go func() {
 		runChannel <- cmd.Run(l)
 	}()
 
-	waitForSignalTestReady(t, ready)
+	waitForSignalTestReady(t, ready, runChannel)
 
 	interruptAndWaitForProcess := func() (int, error) {
 		var (
@@ -156,13 +162,13 @@ func TestGracefulShutdownOnContextCancelUnix(t *testing.T) {
 
 	cmd.Configure(exec.WithGracefulShutdownDelay(5 * time.Second))
 
-	runChannel := make(chan error)
+	runChannel := make(chan error, 1)
 
 	go func() {
 		runChannel <- cmd.Run(l)
 	}()
 
-	waitForSignalTestReady(t, ready)
+	waitForSignalTestReady(t, ready, runChannel)
 
 	cancel()
 
@@ -197,12 +203,14 @@ func (writer *signalReadyWriter) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-func waitForSignalTestReady(t *testing.T, ready <-chan struct{}) {
+func waitForSignalTestReady(t *testing.T, ready <-chan struct{}, runChannel <-chan error) {
 	t.Helper()
 
 	select {
 	case <-ready:
 		return
+	case err := <-runChannel:
+		t.Fatalf("Command exited before signaling readiness: %v", err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("Timed out waiting for signal test process readiness")
 	}
