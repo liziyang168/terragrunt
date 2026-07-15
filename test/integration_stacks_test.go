@@ -1362,14 +1362,14 @@ func TestStacksCyclesErrors(t *testing.T) {
 	_, _, err = helpers.RunTerragruntCommandWithOutput(t, "terragrunt stack generate --working-dir "+rootPath)
 	require.Error(t, err)
 
-	// On macOS, the error that the filename is too long happens before cycles are detected.
-	if !strings.Contains(err.Error(), "Cycle detected") {
+	// Path length exhaustion fails before the generator cycle guard on most filesystems.
+	if !strings.Contains(err.Error(), "cycle detected") {
 		assert.Contains(t, err.Error(), "file name too long")
 
 		return
 	}
 
-	assert.Contains(t, err.Error(), "Cycle detected")
+	assert.Contains(t, err.Error(), "cycle detected")
 }
 
 func TestStacksNoStackDirDirectoryCreated(t *testing.T) {

@@ -80,8 +80,6 @@ unit "plain" {
   path   = "plain"
 }
 `)
-	require.NoError(t, srv.CommitFile(t.Context(), "stacks/my-stack/terragrunt.stack.hcl", stackHCL, "add stack file"))
-
 	// Unit file whose terraform.source references a module via "//" so the
 	// synthetic tree retains the surrounding repo structure.
 	unitHCL := []byte(`terraform {
@@ -90,7 +88,6 @@ unit "plain" {
   update_source_with_cas = true
 }
 `)
-	require.NoError(t, srv.CommitFile(t.Context(), "units/my-service/terragrunt.hcl", unitHCL, "add unit file"))
 
 	// Unit file whose terraform.source omits "//". The synthetic tree must
 	// stay scoped to the leaf module and the rewritten ref must carry no
@@ -101,37 +98,47 @@ unit "plain" {
   update_source_with_cas = true
 }
 `)
-	require.NoError(t, srv.CommitFile(t.Context(), "units/leaf-service/terragrunt.hcl", leafUnitHCL, "add leaf unit"))
 
 	// Plain unit (no CAS flag) should remain unchanged after processing.
 	plainUnitHCL := []byte(`terraform {
   source = "../../modules/vpc"
 }
 `)
-	require.NoError(t, srv.CommitFile(t.Context(), "units/plain-service/terragrunt.hcl", plainUnitHCL, "add plain unit"))
 
 	// OpenTofu/Terraform module referenced by the unit. It cross-references a
 	// sibling module via a relative path, which only resolves if the synthetic
 	// tree retains the surrounding repo structure.
-	require.NoError(t, srv.CommitFile(t.Context(), "modules/vpc/main.tf", []byte(`module "sibling" {
+	vpcMainTF := []byte(`module "sibling" {
   source = "../sibling"
 }
 
 resource "aws_vpc" "main" {
   cidr_block = "10.0.0.0/16"
 }
-`), "add vpc module"))
+`)
 
-	require.NoError(t, srv.CommitFile(t.Context(), "modules/vpc/variables.tf", []byte(`variable "name" {
+	vpcVariablesTF := []byte(`variable "name" {
   type = string
 }
-`), "add vpc variables"))
+`)
 
 	// Sibling module that the vpc module references via "../sibling".
-	require.NoError(t, srv.CommitFile(t.Context(), "modules/sibling/main.tf", []byte(`output "name" {
+	siblingMainTF := []byte(`output "name" {
   value = "sibling"
 }
-`), "add sibling module"))
+`)
+
+	files := map[string][]byte{
+		"stacks/my-stack/terragrunt.stack.hcl": stackHCL,
+		"units/my-service/terragrunt.hcl":      unitHCL,
+		"units/leaf-service/terragrunt.hcl":    leafUnitHCL,
+		"units/plain-service/terragrunt.hcl":   plainUnitHCL,
+		"modules/vpc/main.tf":                  vpcMainTF,
+		"modules/vpc/variables.tf":             vpcVariablesTF,
+		"modules/sibling/main.tf":              siblingMainTF,
+	}
+
+	require.NoError(t, srv.CommitFiles(t.Context(), files, "seed stack fixture"))
 
 	url, err := srv.Start(t.Context())
 	require.NoError(t, err)

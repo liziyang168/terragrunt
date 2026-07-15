@@ -268,3 +268,37 @@ func TestUnitGuardConfigParseWithRacing(t *testing.T) {
 	assert.Equal(t, int32(1), parses.Load(), "config should be parsed exactly once")
 	assert.NotNil(t, unit.Config(), "config should be populated after parsing")
 }
+
+// TestUnitConfigReadingAccessWithRacing pins that the locks in Unit's Config,
+// StoreConfig, Reading, and SetReading are load-bearing.
+// Dropping the locks and running with -race must fail this test.
+func TestUnitConfigReadingAccessWithRacing(t *testing.T) {
+	t.Parallel()
+
+	unit := component.NewUnit("/test/unit")
+	cfg := &config.TerragruntConfig{}
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		for range 200 {
+			unit.StoreConfig(cfg)
+			unit.SetReading("terragrunt.hcl")
+		}
+	})
+
+	const readers = 8
+
+	for range readers {
+		wg.Go(func() {
+			for range 200 {
+				_ = unit.Config()
+				_ = unit.Reading()
+			}
+		})
+	}
+
+	wg.Wait()
+
+	assert.NotNil(t, unit.Config())
+}

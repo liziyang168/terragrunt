@@ -77,10 +77,10 @@ func (handler *ProxyProviderHandler) GetPlatform(ctx echo.Context, provider *mod
 		return err
 	}
 
-	platformURL := &url.URL{
-		Scheme: "https",
-		Host:   provider.RegistryName,
-		Path:   path.Join(apiURLs.ProvidersV1, provider.Namespace, provider.Name, provider.Version, "download", provider.OS, provider.Arch),
+	platformURL, err := ResolveProviderURL(apiURLs.ProvidersV1, provider.RegistryName,
+		provider.Namespace, provider.Name, provider.Version, "download", provider.OS, provider.Arch)
+	if err != nil {
+		return err
 	}
 
 	return handler.ReverseProxy.

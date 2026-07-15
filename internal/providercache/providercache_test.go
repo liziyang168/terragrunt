@@ -1,10 +1,16 @@
 package providercache_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,6 +22,7 @@ import (
 	pcoptions "github.com/gruntwork-io/terragrunt/internal/providercache/options"
 	"github.com/gruntwork-io/terragrunt/internal/tf/cache"
 	"github.com/gruntwork-io/terragrunt/internal/tf/cache/handlers"
+	"github.com/gruntwork-io/terragrunt/internal/tf/cache/models"
 	"github.com/gruntwork-io/terragrunt/internal/tf/cache/services"
 	"github.com/gruntwork-io/terragrunt/internal/tf/cliconfig"
 	"github.com/gruntwork-io/terragrunt/internal/vfs"
@@ -50,6 +57,12 @@ func TestProviderCache(t *testing.T) {
 
 	providerCacheDir := helpers.TmpDirWOSymlinks(t)
 	pluginCacheDir := helpers.TmpDirWOSymlinks(t)
+
+	awsArchive := buildProviderZip(t, "terraform-provider-aws_v5.36.0_x5")
+	templateArchive := buildProviderZip(t, "terraform-provider-template_v2.2.0_x4")
+
+	upstream := httptest.NewServer(fakeRegistryHandler(t, awsArchive, templateArchive))
+	t.Cleanup(upstream.Close)
 
 	opts := make([]cache.Option, 0, 3)
 	opts = append(opts, cache.WithToken(token), cache.WithCacheProviderHTTPStatusCode(providercache.CacheProviderHTTPStatusCode))
@@ -101,7 +114,7 @@ func TestProviderCache(t *testing.T) {
 			opts:               opts,
 			relURLPath:         "//registry.terraform.io/hashicorp/aws/5.36.0/download/darwin/arm64",
 			expectedStatusCode: http.StatusOK,
-			expectedBodyReg:    regexp.MustCompile(`\{.*` + regexp.QuoteMeta(`"download_url":"http://127.0.0.1:`) + `\d+` + regexp.QuoteMeta(`/downloads/releases.hashicorp.com/terraform-provider-aws/5.36.0/terraform-provider-aws_5.36.0_darwin_arm64.zip"`) + `.*\}`),
+			expectedBodyReg:    regexp.MustCompile(`\{.*` + regexp.QuoteMeta(`"download_url":"http://127.0.0.1:`) + `\d+` + regexp.QuoteMeta(`/downloads/`) + `\S*` + regexp.QuoteMeta(`terraform-provider-aws_5.36.0_darwin_arm64.zip"`) + `.*\}`),
 		},
 	}
 
@@ -118,6 +131,14 @@ func TestProviderCache(t *testing.T) {
 			providerService := services.NewProviderService(providerCacheDir, pluginCacheDir, nil, l)
 			providerHandler := handlers.NewDirectProviderHandler(l, new(cliconfig.ProviderInstallationDirect), nil)
 			proxyProviderHandler := handlers.NewProxyProviderHandler(l, nil)
+
+			// pre-populated discovery cache keeps subtests offline.
+			regURLs := &handlers.RegistryURLs{
+				ModulesV1:   "/v1/modules",
+				ProvidersV1: upstream.URL + "/v1/providers",
+			}
+			providerHandler.SetDiscoveryURLCache("registry.terraform.io", regURLs)
+			proxyProviderHandler.SetDiscoveryURLCache("registry.terraform.io", regURLs)
 
 			tc.opts = append(tc.opts,
 				cache.WithProviderService(providerService),
@@ -239,4 +260,113 @@ func TestProviderCacheWithProviderCacheDir(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, server, "Init should return a valid server when using VFS")
 	})
+}
+
+type fakeProviderArchive struct {
+	shaHex string
+	data   []byte
+}
+
+func buildProviderZip(t *testing.T, entryName string) fakeProviderArchive {
+	t.Helper()
+
+	buf := new(bytes.Buffer)
+	zipWriter := zip.NewWriter(buf)
+
+	_, err := zipWriter.Create(entryName)
+	require.NoError(t, err)
+	require.NoError(t, zipWriter.Close())
+
+	checksum := sha256.Sum256(buf.Bytes())
+
+	return fakeProviderArchive{
+		shaHex: hex.EncodeToString(checksum[:]),
+		data:   buf.Bytes(),
+	}
+}
+
+func fakeRegistryHandler(t *testing.T, awsArchive, templateArchive fakeProviderArchive) http.Handler {
+	t.Helper()
+
+	const (
+		awsFilename      = "terraform-provider-aws_5.36.0_darwin_arm64.zip"
+		templateFilename = "terraform-provider-template_2.2.0_linux_amd64.zip"
+	)
+
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /v1/providers/hashicorp/aws/versions", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(t, w, map[string]any{
+			"versions": []map[string]any{
+				{
+					"version":   "5.36.0",
+					"protocols": []string{"5.0"},
+					"platforms": []map[string]string{{"os": "darwin", "arch": "arm64"}},
+				},
+			},
+		})
+	})
+
+	mux.HandleFunc("GET /v1/providers/hashicorp/aws/5.36.0/download/darwin/arm64", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, platformResponse(r, "aws", "5.36.0", "darwin", "arm64", awsFilename, awsArchive))
+	})
+
+	mux.HandleFunc("GET /v1/providers/hashicorp/template/2.2.0/download/linux/amd64", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, platformResponse(r, "template", "2.2.0", "linux", "amd64", templateFilename, templateArchive))
+	})
+
+	mux.HandleFunc("GET /downloads/terraform-provider-aws/5.36.0/"+awsFilename, func(w http.ResponseWriter, _ *http.Request) {
+		writeBytes(t, w, awsArchive.data)
+	})
+
+	mux.HandleFunc("GET /downloads/terraform-provider-template/2.2.0/"+templateFilename, func(w http.ResponseWriter, _ *http.Request) {
+		writeBytes(t, w, templateArchive.data)
+	})
+
+	mux.HandleFunc("GET /shasums/aws", func(w http.ResponseWriter, _ *http.Request) {
+		writeBytes(t, w, []byte(awsArchive.shaHex+"  "+awsFilename+"\n"))
+	})
+
+	mux.HandleFunc("GET /shasums/aws.sig", func(w http.ResponseWriter, _ *http.Request) {
+		writeBytes(t, w, []byte("fake-signature"))
+	})
+
+	mux.HandleFunc("GET /shasums/template", func(w http.ResponseWriter, _ *http.Request) {
+		writeBytes(t, w, []byte(templateArchive.shaHex+"  "+templateFilename+"\n"))
+	})
+
+	mux.HandleFunc("GET /shasums/template.sig", func(w http.ResponseWriter, _ *http.Request) {
+		writeBytes(t, w, []byte("fake-signature"))
+	})
+
+	// unregistered versions get the mux default 404 to exercise the user plugin dir fallback.
+	return mux
+}
+
+func platformResponse(r *http.Request, provider, version, osName, arch, filename string, archive fakeProviderArchive) *models.ResponseBody {
+	base := "http://" + r.Host
+
+	return &models.ResponseBody{
+		Platform:               models.Platform{OS: osName, Arch: arch},
+		Filename:               filename,
+		DownloadURL:            base + "/downloads/terraform-provider-" + provider + "/" + version + "/" + filename,
+		SHA256SumsURL:          base + "/shasums/" + provider,
+		SHA256SumsSignatureURL: base + "/shasums/" + provider + ".sig",
+		SHA256Sum:              archive.shaHex,
+		Protocols:              []string{"5.0"},
+	}
+}
+
+func writeJSON(t *testing.T, w http.ResponseWriter, body any) {
+	t.Helper()
+
+	w.Header().Set("Content-Type", "application/json")
+	assert.NoError(t, json.NewEncoder(w).Encode(body))
+}
+
+func writeBytes(t *testing.T, w http.ResponseWriter, data []byte) {
+	t.Helper()
+
+	_, err := w.Write(data)
+	assert.NoError(t, err)
 }

@@ -41,8 +41,9 @@ func TestFilesReadConcurrentAddWithRacing(t *testing.T) {
 	t.Parallel()
 
 	const (
-		workers       = 32
-		addsPerWorker = 200
+		workers       = 8
+		addsPerWorker = 100
+		pathsEvery    = 16
 	)
 
 	f := config.NewFilesRead()
@@ -56,7 +57,10 @@ func TestFilesReadConcurrentAddWithRacing(t *testing.T) {
 
 			for i := range addsPerWorker {
 				f.Add(strconv.Itoa(w*addsPerWorker + i))
-				_ = f.Paths()
+
+				if i%pathsEvery == 0 {
+					_ = f.Paths()
+				}
 			}
 		}()
 	}

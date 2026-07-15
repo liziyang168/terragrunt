@@ -5,7 +5,6 @@ package shell_test
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"strconv"
 	"sync"
@@ -16,11 +15,12 @@ import (
 	"github.com/gruntwork-io/terragrunt/internal/configbridge"
 	"github.com/gruntwork-io/terragrunt/internal/os/signal"
 	"github.com/gruntwork-io/terragrunt/internal/shell"
-	"github.com/gruntwork-io/terragrunt/internal/vexec"
-	"github.com/gruntwork-io/terragrunt/internal/writer"
+	"github.com/gruntwork-io/terragrunt/internal/util"
+	"github.com/gruntwork-io/terragrunt/internal/venv"
 	"github.com/gruntwork-io/terragrunt/test/helpers/logger"
 
 	"github.com/gruntwork-io/terragrunt/pkg/options"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -31,11 +31,6 @@ func TestRunCommandWithOutputInterrupt(t *testing.T) {
 	terragruntOptions, err := options.NewTerragruntOptionsForTest("")
 	require.NoError(t, err, "Unexpected error creating NewTerragruntOptionsForTest: %v", err)
 
-	terragruntOptions.Writers = writer.Writers{
-		Writer:    &shellSignalReadyWriter{ready: ready},
-		ErrWriter: io.Discard,
-	}
-
 	l := logger.CreateLogger()
 
 	errCh := make(chan error)
@@ -45,10 +40,27 @@ func TestRunCommandWithOutputInterrupt(t *testing.T) {
 
 	cmdPath := "testdata/test_sigint_wait.sh"
 
-	go func() {
-		runOpts := configbridge.ShellRunOptsFromOpts(terragruntOptions).WithForwardSignalDelay(10 * time.Millisecond)
+	shellOpts := configbridge.ShellRunOptsFromOpts(terragruntOptions)
+	// Forward the interrupt near-immediately instead of waiting the production
+	// grace period so the test does not pay that delay.
+	shellOpts.SignalForwardingDelay = 10 * time.Millisecond
 
-		_, err := shell.RunCommandWithOutput(ctx, l, vexec.NewOSExec(), runOpts, "", false, false, cmdPath, strconv.Itoa(expectedWait))
+	v := venv.OSVenv().
+		WithWriter(&shellSignalReadyWriter{ready: ready}).
+		WithErrWriter(io.Discard)
+
+	go func() {
+		_, err := shell.RunCommandWithOutput(
+			ctx,
+			l,
+			v,
+			shellOpts,
+			"",
+			false,
+			false,
+			cmdPath,
+			strconv.Itoa(expectedWait),
+		)
 		errCh <- err
 	}()
 
@@ -58,20 +70,12 @@ func TestRunCommandWithOutputInterrupt(t *testing.T) {
 	actualErr := <-errCh
 	require.Error(t, actualErr, "Expected an error but got none")
 
-	// The process might either exit with the expected status code or be killed by a signal
-	// depending on timing and system conditions
-	expectedExitStatusErr := fmt.Sprintf("Failed to execute \"%s %d\" in .\n\nexit status %d", cmdPath, expectedWait, expectedWait)
-	expectedKilledErr := fmt.Sprintf("Failed to execute \"%s %d\" in .\n\nsignal: killed", cmdPath, expectedWait)
-
-	if actualErr.Error() == expectedKilledErr {
-		t.Errorf("Expected process to gracefully terminate but got\n: %s", actualErr.Error())
-
-		return
-	}
-
-	if actualErr.Error() != expectedExitStatusErr {
-		t.Errorf("Expected error to be:\n  %s\nbut got:\n  %s", expectedExitStatusErr, actualErr.Error())
-	}
+	// A graceful shutdown lets the script's SIGINT trap run and exit with
+	// expectedWait; a SIGKILL would report a signal status instead.
+	retCode, codeErr := util.GetExitCode(actualErr)
+	require.NoError(t, codeErr)
+	assert.Equal(t, expectedWait, retCode,
+		"expected the subprocess to gracefully handle SIGINT and exit with %d", expectedWait)
 }
 
 type shellSignalReadyWriter struct {

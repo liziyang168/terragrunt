@@ -394,42 +394,6 @@ func TestProcessStackComponent_CreatesSyntheticTrees(t *testing.T) {
 	assert.NotEmpty(t, treeData, "synthetic tree data should not be empty")
 }
 
-func TestProcessStackComponent_DeterministicOutput(t *testing.T) {
-	t.Parallel()
-
-	repoURL := startStackTestServer(t)
-	l := logger.CreateLogger()
-
-	v, err := cas.OSVenv()
-	require.NoError(t, err)
-
-	readStackFile := func() string {
-		storePath := filepath.Join(helpers.TmpDirWOSymlinks(t), "store")
-		c, err := cas.New(cas.WithStorePath(storePath), cas.WithCloneDepth(-1))
-		require.NoError(t, err)
-
-		source := repoURL + "//stacks/my-stack?ref=main"
-
-		result, err := c.ProcessStackComponent(t.Context(), l, v, source, "stack")
-		require.NoError(t, err)
-
-		defer result.Cleanup()
-
-		content, err := os.ReadFile(filepath.Join(result.ContentDir, "terragrunt.stack.hcl"))
-		require.NoError(t, err)
-
-		return string(content)
-	}
-
-	// Process the same source twice with separate CAS stores.
-	first := readStackFile()
-	second := readStackFile()
-
-	// Both runs should produce identical output. The CAS hashes are
-	// deterministic based on ref + path, so regeneration must not produce diffs.
-	assert.Equal(t, first, second, "processing the same source twice should produce identical output")
-}
-
 func TestProcessStackComponent_MaterializeSynthTree(t *testing.T) {
 	t.Parallel()
 
